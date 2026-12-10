@@ -19,7 +19,7 @@ django-qr-code==5.0.0
 django-wkhtmltopdf==3.4.0
 
 # admin 2FA (admin_2fa/): TOTP + backup codes, QR code as pure SVG (no Pillow)
-django-otp==1.7.5
+django-otp==1.8.0
 qrcode==8.2
 
 # dev only (wired into INSTALLED_APPS/MIDDLEWARE/urls solely when DEBUG)
