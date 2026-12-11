@@ -60,7 +60,7 @@ Activate the venv first (Windows bash): `source .venv/Scripts/activate`
 
 ## Admin 2FA
 
-`/admin/` requires a TOTP second factor for **every** staff account (django-otp 1.8.0 + qrcode 8.2,
+`/admin/` requires a TOTP second factor for **every** staff account (django-otp 1.8.1 + qrcode 8.2,
 app `admin_2fa/`, ported from the fleet reference in `Poker_server`). The site itself
 (`/accounts/login/` + the app pages) still needs a password only.
 
