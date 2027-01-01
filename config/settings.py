@@ -162,17 +162,21 @@ LANGUAGES = (
 )
 
 STATICFILES_FINDERS = [
+    # searches in STATIC subfolder of each app - first: static/ also holds old
+    # copies of package files (admin, hijack...), which must not win.
+    'django.contrib.staticfiles.finders.AppDirectoriesFinder',
     # searches in STATICFILES_DIRS
     'django.contrib.staticfiles.finders.FileSystemFinder',
-    # searches in STATIC subfolder of each app
-    'django.contrib.staticfiles.finders.AppDirectoriesFinder',
 ]
 STATIC_URL = '/static/'
-STATIC_ROOT = os.path.join(BASE_DIR, 'static')
+# In prod STATIC_ROOT is a folder outside the code (the only one nginx reads);
+# the repo's own static/ is then a source. Without it, static/ is both, as before.
+STATIC_ROOT = env("STATIC_ROOT", default="") or os.path.join(BASE_DIR, 'static')
+STATICFILES_DIRS = [os.path.join(BASE_DIR, 'static')] if env("STATIC_ROOT", default="") else []
 
 WKHTMLTOPDF_CMD = '/usr/bin/wkhtmltopdf'
 # Never enable local file access: the rendered HTML carries user input, and
-# wkhtmltopdf runs as the django user (it could read /run/*/.env). See
+# wkhtmltopdf runs as the service user (it could read /run/*/.env). See
 # event.views.PDF_CMD_OPTIONS.
 WKHTMLTOPDF_CMD_OPTIONS = {
     'disable-javascript': True,

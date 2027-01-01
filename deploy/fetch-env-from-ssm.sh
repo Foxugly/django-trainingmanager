@@ -14,15 +14,19 @@
 #   - aws failure stops the script before touching $ENV_FILE (last valid kept);
 #   - refuses to write an empty result;
 #   - rejects any value containing a newline (would corrupt the EnvironmentFile);
-#   - writes atomically (.env.tmp -> mv) with mode 640, owner django:www-data;
+#   - writes atomically (.env.tmp -> mv) with mode 640, owner trainingmanager:trainingmanager;
 #   - exits non-zero on any failure -> trainingmanager-* (Requires=) won't start.
 #
 # §3.10: this runs as root, so the EXECUTION TARGET is the root-owned copy at
-# /usr/local/sbin/trainingmanager-env-fetch.sh (installed by setup-server.sh).
+# /usr/local/sbin/trainingmanager-env-fetch.sh (installed by the deploy).
 # This file in the django tree is the versioned SOURCE, never run directly.
 # =============================================================================
 set -euo pipefail
 umask 077   # temp files (which briefly hold decrypted secrets) are root-only.
+
+# Always the instance role, also when the deploy runs this with HOME=/root: root's
+# certbot credentials have no SSM right (OPERATIONS.md §3.31).
+export AWS_SHARED_CREDENTIALS_FILE=/dev/null AWS_CONFIG_FILE=/dev/null
 
 SSM_PREFIX="/trainingmanager/prod"
 AWS_REGION="eu-west-1"
@@ -30,14 +34,14 @@ RUN_DIR="/run/trainingmanager"
 ENV_FILE="$RUN_DIR/.env"
 TMP_FILE="$RUN_DIR/.env.tmp"
 RAW_FILE="$RUN_DIR/.ssm.json"
-OWNER="django:www-data"
+OWNER="trainingmanager:trainingmanager"
 
 mkdir -p "$RUN_DIR"
-# Dir must be traversable by the django service user (the .env itself stays 640,
-# so its contents remain protected). 750 root:www-data — owner root writes it;
-# the www-data group (django is a member) gets r-x to traverse; "other" nothing.
+# Dir must be traversable by the service user (the .env itself stays 640,
+# so its contents remain protected). 750 root:trainingmanager — owner root writes it;
+# its own group gets r-x to traverse; the other sites of the box get nothing.
 chmod 750 "$RUN_DIR"
-chown root:www-data "$RUN_DIR"
+chown root:trainingmanager "$RUN_DIR"
 
 # Fetch raw JSON to a file first. If aws errors (IAM/IMDS/network), we stop here
 # (set -e) and the previous $ENV_FILE is left untouched.
