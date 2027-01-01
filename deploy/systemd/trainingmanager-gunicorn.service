@@ -5,18 +5,19 @@ After=network.target trainingmanager-env-fetch.service
 Requires=trainingmanager-env-fetch.service
 
 [Service]
-User=django
-Group=www-data
+User=trainingmanager
+Group=trainingmanager
 UMask=0027
-WorkingDirectory=/var/www/django_websites/old/django_trainingmanager
+WorkingDirectory=/srv/trainingmanager/django-trainingmanager
+Environment=STATIC_ROOT=/srv/trainingmanager/static
 EnvironmentFile=/run/trainingmanager/.env
-ExecStart=/var/www/django_websites/old/django_trainingmanager/.venv/bin/gunicorn \
+ExecStart=/srv/trainingmanager/django-trainingmanager/.venv/bin/gunicorn \
     --workers 2 \
     --bind 127.0.0.1:8003 \
     config.wsgi:application
 ExecReload=/bin/kill -s HUP $MAINPID
 # Hardening (OPERATIONS.md §3.22): no privilege escalation, private /tmp, read-only
-# system (/usr, /boot, /etc). Never ProtectSystem=strict: /var/www (media, beat schedule)
+# system (/usr, /boot, /etc). Never ProtectSystem=strict: /srv
 # must stay writable.
 NoNewPrivileges=yes
 PrivateTmp=yes

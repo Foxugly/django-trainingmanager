@@ -137,14 +137,13 @@ jobs:
 
     steps:
       # OIDC -> SSM (no long-lived SSH key). AWS-RunShellScript runs as root and
-      # invokes deploy.sh as django (git reset, pip, pg backup, migrate,
-      # collectstatic, perms, restart via the trainingmanager-deploy sudoers
-      # grant). Secrets stay in SSM (/trainingmanager/prod/*), fetched to
+      # invokes deploy.sh as trainingmanager (git reset, pip, pg backup, migrate,
+      # collectstatic, perms); root restarts the service. Secrets stay in SSM (/trainingmanager/prod/*), fetched to
       # /run/trainingmanager/.env at boot by trainingmanager-env-fetch.
       # Root then installs the nginx files (rate-limit zone + vhost) from the
       # COMMITTED GIT BLOB, read out of ITS OWN bare mirror
       # (/var/lib/fleet-deploy, root:root 700) at the exact pushed SHA — never
-      # from the django-owned checkout, whose .git django could rewrite
+      # from the app-owned checkout, whose .git the app could rewrite
       # (OPERATIONS.md §3.10 / §3.11). Before anything is installed, root
       # refuses a SHA that is not an ancestor of refs/heads/main (the mirror is
       # unshallowed once so merge-base has the history), and the app tree is
@@ -167,7 +166,7 @@ jobs:
           { "commands": [
             "set -eu",
             "export HOME=/root",
-            "APP=/var/www/django_websites/old/django_trainingmanager",
+            "APP=/srv/trainingmanager/django-trainingmanager",
             "SHA=${{ github.sha }}",
             "M=/var/lib/fleet-deploy/django-trainingmanager.git",
             "install -d -m 700 -o root -g root /var/lib/fleet-deploy",
@@ -177,13 +176,20 @@ jobs:
             "git --git-dir=$M cat-file -e $SHA^{commit}",
             "git --git-dir=$M fetch --quiet https://github.com/Foxugly/django-trainingmanager.git refs/heads/main",
             "git --git-dir=$M merge-base --is-ancestor $SHA FETCH_HEAD || { echo \"REFUS : $SHA n est pas sur main\" >&2; exit 1; }",
-            "sudo -u django bash -c 'umask 027; cd '$APP' && git fetch --quiet origin main && git reset --hard --quiet '$SHA",
-            "sudo -u django bash $APP/deploy/deploy.sh $SHA",
+            "sudo -u trainingmanager bash -c 'umask 027; cd '$APP' && git fetch --quiet origin main && git reset --hard --quiet '$SHA",
+            "git --git-dir=$M show $SHA:deploy/fetch-env-from-ssm.sh > /usr/local/sbin/trainingmanager-env-fetch.sh.new && chown root:root /usr/local/sbin/trainingmanager-env-fetch.sh.new && chmod 0755 /usr/local/sbin/trainingmanager-env-fetch.sh.new && mv -f /usr/local/sbin/trainingmanager-env-fetch.sh.new /usr/local/sbin/trainingmanager-env-fetch.sh",
+            "git --git-dir=$M show $SHA:deploy/systemd/trainingmanager-env-fetch.service > /etc/systemd/system/trainingmanager-env-fetch.service.new && chown root:root /etc/systemd/system/trainingmanager-env-fetch.service.new && chmod 0644 /etc/systemd/system/trainingmanager-env-fetch.service.new && mv -f /etc/systemd/system/trainingmanager-env-fetch.service.new /etc/systemd/system/trainingmanager-env-fetch.service",
+            "git --git-dir=$M show $SHA:deploy/systemd/trainingmanager-gunicorn.service > /etc/systemd/system/trainingmanager-gunicorn.service.new && chown root:root /etc/systemd/system/trainingmanager-gunicorn.service.new && chmod 0644 /etc/systemd/system/trainingmanager-gunicorn.service.new && mv -f /etc/systemd/system/trainingmanager-gunicorn.service.new /etc/systemd/system/trainingmanager-gunicorn.service",
+            "systemctl daemon-reload",
+            "/usr/local/sbin/trainingmanager-env-fetch.sh",
+            "sudo -u trainingmanager bash $APP/deploy/deploy.sh $SHA",
+            "systemctl restart trainingmanager-gunicorn.service",
             "git --git-dir=$M show $SHA:deploy/nginx/wp-limits.conf > /etc/nginx/conf.d/wp-limits.conf",
             "git --git-dir=$M show $SHA:deploy/nginx/wp.foxugly.com.conf > /etc/nginx/sites-available/wp.foxugly.com",
             "chown root:root /etc/nginx/conf.d/wp-limits.conf /etc/nginx/sites-available/wp.foxugly.com",
             "chmod 0644 /etc/nginx/conf.d/wp-limits.conf /etc/nginx/sites-available/wp.foxugly.com",
-            "nginx -t && systemctl reload nginx"
+            "nginx -t && systemctl reload nginx",
+            "for i in $(seq 1 15); do curl -fsS --max-time 5 -o /dev/null -H 'Host: wp.foxugly.com' -H 'X-Forwarded-Proto: https' http://127.0.0.1:8003/health/ && exit 0; sleep 2; done; echo 'health check failed' >&2; exit 1"
           ], "executionTimeout": ["900"] }
           EOF
           CMD_ID=$(aws ssm send-command \

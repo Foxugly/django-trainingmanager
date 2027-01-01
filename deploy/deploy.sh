@@ -3,22 +3,23 @@
 # TrainingManager (wp.foxugly.com) — app deploy script.
 #
 # Called by GitHub Actions via OIDC -> SSM (AWS-RunShellScript runs as root,
-# which invokes this as the django user), or manually:
-#   sudo -u django bash /var/www/django_websites/old/django_trainingmanager/deploy/deploy.sh [SHA]
+# which invokes this as the trainingmanager user), or manually:
+#   sudo -u trainingmanager bash /srv/trainingmanager/django-trainingmanager/deploy/deploy.sh [SHA]
 #
 # With a SHA (the CI passes the one root verified is on main), the tree is
 # reset to exactly that commit, so code and nginx config come from the same
 # verified commit. Without one (manual run), it follows origin/main.
 #
-# Units / sudoers / env-fetch script are installed out-of-band by
-# deploy/setup-server.sh (§3.10); the nginx files are installed by the CI's
-# root step from root's own git mirror — never by this script.
+# Units, env-fetch script and nginx files are installed, and the service is
+# restarted, by the CI's root step from root's own git mirror — never by this script.
 # =============================================================================
 set -euo pipefail
 umask 027   # new dirs 750 / files 640 from git/pip/collectstatic (OPERATIONS.md §3.1/§3.2)
 
-APP_DIR="/var/www/django_websites/old/django_trainingmanager"
+APP_DIR="/srv/trainingmanager/django-trainingmanager"
 VENV="$APP_DIR/.venv"
+
+export STATIC_ROOT=/srv/trainingmanager/static
 
 cd "$APP_DIR"
 
@@ -112,17 +113,12 @@ echo ">>> Collecting static files..."
 "$VENV/bin/python" manage.py collectstatic --noinput
 
 echo ">>> Normalizing permissions (idempotent: dirs 750 / files 640, no o-rwx, no g-w)..."
-# deploy.sh runs as django, which OWNS the whole tree (primary group www-data),
+# deploy.sh runs as the user which OWNS the whole tree,
 # so this needs NO sudo. chown first (fixes group drift), then chmod (drop
 # group-write + all "other"). Owner bits untouched -> execute preserved on
 # .venv/bin, manage.py, deploy/*.sh.
-chown -R django:www-data "$APP_DIR"
+chown -R trainingmanager:trainingmanager "$APP_DIR"
 chmod -R g-w,o-rwx "$APP_DIR"
 
-# trainingmanager-env-fetch is intentionally NOT restarted here — a code deploy
-# keeps the env already in /run/trainingmanager/.env. To pick up changed SSM
-# values: `sudo systemctl restart trainingmanager-env-fetch` then restart gunicorn.
-echo ">>> Restarting service..."
-sudo /bin/systemctl restart trainingmanager-gunicorn
-
-echo ">>> Deploy complete."
+# No sudo: root restarts the service right after (.github/workflows/deploy.yml).
+echo ">>> Code ready."

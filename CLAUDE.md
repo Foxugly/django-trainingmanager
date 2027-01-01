@@ -81,10 +81,10 @@ app `admin_2fa/`, ported from the fleet reference in `Poker_server`). The site i
 - **Lost phone / locked out** (on the box, as the unit runs it; `<username>` is case-insensitive):
 
   ```bash
-  sudo systemd-run --wait --pipe --quiet --uid=django --gid=www-data \
+  sudo systemd-run --wait --pipe --quiet --uid=trainingmanager --gid=trainingmanager \
     -p EnvironmentFile=/run/trainingmanager/.env \
-    -p WorkingDirectory=/var/www/django_websites/old/django_trainingmanager \
-    /var/www/django_websites/old/django_trainingmanager/.venv/bin/python manage.py admin_2fa_reset <username>
+    -p WorkingDirectory=/srv/trainingmanager/django-trainingmanager \
+    /srv/trainingmanager/django-trainingmanager/.venv/bin/python manage.py admin_2fa_reset <username>
   ```
 
   deletes the user's devices (re-enrolment at the next admin login); `--unlock` only clears the delay.
@@ -121,17 +121,15 @@ Env-driven via `django-environ` (bare names; see `.env.example`). Prod values co
 ## Deploy & ops (wp.foxugly.com)
 
 Default branch **`main`**; push → **auto-deploy via GitHub Actions (OIDC → SSM, git-on-box)**.
-No manual `git pull`/restart on the box. Server path `/var/www/django_websites/old/django_trainingmanager`,
+No manual `git pull`/restart on the box. Server path `/srv/trainingmanager/django-trainingmanager`,
 gunicorn on `127.0.0.1:8003`. The authoritative ops reference is **`OPERATIONS.md`** (source of truth: private repo `Foxugly/foxugly-ops`; the copy on the box is a mirror).
 
-- `deploy/deploy.sh` (runs as `django`): git reset → **venv rebuilt in place if not on `/usr/bin/python3.14`** (old kept as `.venv.prev`, restored on failure) → pip → load `/run` env (literal parse) →
-  **pg_dump backup** (`db-backups/`) → migrate → collectstatic → perms → restart
-  `trainingmanager-gunicorn`. Then the SSM step (root) installs `deploy/nginx/wp-limits.conf`
+- `deploy/deploy.sh` (runs as `trainingmanager`, the site's own user, no sudo): git reset → **venv rebuilt in place if not on `/usr/bin/python3.14`** (old kept as `.venv.prev`, restored on failure) → pip → load `/run` env (literal parse) →
+  **pg_dump backup** (`db-backups/`) → migrate → collectstatic (to `/srv/trainingmanager/static`, the only folder nginx reads) → perms. The SSM step (root)
+  installs the units and the env-fetch script before it, restarts `trainingmanager-gunicorn` after it, and installs `deploy/nginx/wp-limits.conf`
   (`wp_login` zone, 10r/m on `/accounts/login/`, `/admin/login/` + `/admin/2fa/`) and the vhost from root's own
   mirror `/var/lib/fleet-deploy/django-trainingmanager.git` at the pushed SHA, then `nginx -t && reload`.
-- `deploy/setup-server.sh`: one-time cutover (root, out-of-band) — installs the env-fetch script
-  to `/usr/local/sbin`, the systemd units (`trainingmanager-env-fetch` + `-gunicorn`), the sudoers
-  drop-in, and the nginx vhost **from the committed git blob** (§3.10-safe). Fails safe if SSM is unreachable.
+- `deploy/box-setup.sh`: once, as root — user, folders, first clone, venv (OPERATIONS.md §3.31).
 - `deploy/seed-parameter-store.{sh,ps1}`: seed `/trainingmanager/prod/*` (SECRET_KEY / DB_PASSWORD /
   SENTRY_DSN as SecureString). `deploy/iam/`: the instance-role SSM read + `trainingmanager-deploy`
   OIDC role policies (apply off-box). Monitoring: Sentry `trainingmanager-backend`; box-level
